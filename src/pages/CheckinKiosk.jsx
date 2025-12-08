@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
-import { checkInsAPI } from "../services/api"
+import { checkInsAPI, fingerprintAPI } from "../services/api"
 
 const CheckinKiosk = () => {
   const [mode, setMode] = useState("idle") // idle, scanning, cedula, success, error
@@ -9,6 +9,7 @@ const CheckinKiosk = () => {
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const [fingerprintStatus, setFingerprintStatus] = useState({ connected: false, capturing: false })
 
   // Actualizar reloj
   useEffect(() => {
@@ -16,6 +17,15 @@ const CheckinKiosk = () => {
       setCurrentTime(new Date())
     }, 1000)
     return () => clearInterval(timer)
+  }, [])
+
+  // Verificar estado del lector al montar
+  useEffect(() => {
+    checkFingerprintStatus()
+    
+    // Verificar cada 5 segundos
+    const statusInterval = setInterval(checkFingerprintStatus, 5000)
+    return () => clearInterval(statusInterval)
   }, [])
 
   // Auto-reset después de mostrar resultado
@@ -28,19 +38,44 @@ const CheckinKiosk = () => {
     }
   }, [mode])
 
+  const checkFingerprintStatus = async () => {
+    try {
+      const response = await fingerprintAPI.getStatus()
+      
+      if (response.data.success) {
+        setFingerprintStatus(response.data.data)
+      }
+    } catch (error) {
+      console.error('Error verificando estado del lector:', error)
+      setFingerprintStatus({ connected: false, capturing: false })
+    }
+  }
+
   const resetKiosk = () => {
     setMode("idle")
     setCedula("")
     setResult(null)
   }
 
-  const handleFingerprintScan = useCallback(async (fingerprintData) => {
+  const handleFingerprintScan = useCallback(async () => {
     try {
       setLoading(true)
       setMode("scanning")
 
-      const response = await checkInsAPI.checkinByFingerprint(fingerprintData)
-      const data = response.data
+      console.log('🔍 Iniciando captura de huella...')
+
+      // Capturar huella desde el backend
+      const captureResponse = await fingerprintAPI.capture(30000)
+
+      if (!captureResponse.data.success) {
+        throw new Error(captureResponse.data.message || 'Error al capturar huella')
+      }
+
+      console.log('✅ Huella capturada, realizando check-in...')
+
+      // Hacer check-in con la huella capturada
+      const checkinResponse = await checkInsAPI.checkinByFingerprint(captureResponse.data.data.template)
+      const data = checkinResponse.data
 
       setResult({
         success: data.exitoso,
@@ -51,9 +86,10 @@ const CheckinKiosk = () => {
 
       setMode(data.exitoso ? "success" : "error")
     } catch (err) {
+      console.error('❌ Error en escaneo de huella:', err)
       setResult({
         success: false,
-        message: err.response?.data?.message || "Error al procesar la huella",
+        message: err.response?.data?.message || err.message || "Error al procesar la huella",
         client: null,
         daysLeft: null,
       })
@@ -93,11 +129,6 @@ const CheckinKiosk = () => {
     }
   }
 
-  // Simulación de lectura de huella (para demo)
-  const simulateFingerprint = () => {
-    handleFingerprintScan("SIMULATED_FINGERPRINT_DATA")
-  }
-
   return (
     <div className="vf-kiosk">
       {/* Header con logo y hora */}
@@ -120,6 +151,14 @@ const CheckinKiosk = () => {
         </div>
       </div>
 
+      {/* Indicador de estado del lector */}
+      <div className="position-absolute top-0 start-50 translate-middle-x mt-2">
+        <small className={`badge ${fingerprintStatus.connected ? 'bg-success' : 'bg-danger'}`}>
+          <i className={`bi bi-fingerprint me-1`}></i>
+          {fingerprintStatus.connected ? 'Lector conectado' : 'Lector desconectado'}
+        </small>
+      </div>
+
       {/* Contenido principal */}
       <div className="text-center px-4" style={{ maxWidth: "500px" }}>
         {/* Modo: Idle - Esperando huella */}
@@ -130,13 +169,23 @@ const CheckinKiosk = () => {
 
             <div
               className="vf-fingerprint-area mx-auto mb-4"
-              onClick={simulateFingerprint}
-              style={{ cursor: "pointer" }}
+              onClick={fingerprintStatus.connected ? handleFingerprintScan : null}
+              style={{ 
+                cursor: fingerprintStatus.connected ? "pointer" : "not-allowed",
+                opacity: fingerprintStatus.connected ? 1 : 0.5 
+              }}
             >
               <i className="bi bi-fingerprint"></i>
             </div>
 
-            <p className="text-secondary small mb-4">Toca el sensor de huella para continuar</p>
+            {fingerprintStatus.connected ? (
+              <p className="text-secondary small mb-4">Toca el sensor de huella para continuar</p>
+            ) : (
+              <p className="text-warning small mb-4">
+                <i className="bi bi-exclamation-triangle me-2"></i>
+                Lector de huellas desconectado. Usa cédula o contacta al administrador.
+              </p>
+            )}
 
             <button className="btn btn-vf-outline" onClick={() => setMode("cedula")}>
               <i className="bi bi-credit-card me-2"></i>
@@ -151,8 +200,9 @@ const CheckinKiosk = () => {
             <div className="vf-fingerprint-area scanning mx-auto mb-4">
               <div className="vf-spinner" style={{ width: "60px", height: "60px" }}></div>
             </div>
-            <h3 className="text-white">Procesando...</h3>
-            <p className="text-secondary">Verificando identidad</p>
+            <h3 className="text-white">Capturando huella...</h3>
+            <p className="text-secondary">Coloca tu dedo en el sensor y mantén presionado</p>
+            <p className="text-secondary small">Esto puede tardar unos segundos...</p>
           </>
         )}
 

@@ -149,7 +149,21 @@ export const productAssignmentsAPI = {
   markAsPaid: (id) => api.put(`/product-assignments/${id}/pay`),
   cancel: (id) => api.put(`/product-assignments/${id}/cancel`),
   getPending: () => api.get("/product-assignments", { params: { estado: "pendiente" } }),
-  getStats: () => api.get("/product-assignments/stats"), // ← Agregar esta línea
+  getStats: () => api.get("/product-assignments/stats"),
+}
+
+// =============================================
+// FINGERPRINT API
+// =============================================
+export const fingerprintAPI = {
+  getStatus: () => api.get("/fingerprint/status"),
+  connect: () => api.post("/fingerprint/connect"),
+  disconnect: () => api.post("/fingerprint/disconnect"),
+  capture: (timeout = 30000) => api.post("/fingerprint/capture", { timeout }),
+  reconnect: () => api.post("/fingerprint/reconnect"),
+  verify: (template) => api.post("/fingerprint/verify", { template }),
+  test: () => api.post("/fingerprint/test"),
+  listDevices: () => api.get("/fingerprint/devices"),
 }
 
 // =============================================
@@ -161,7 +175,5 @@ export const dashboardAPI = {
   getPendingProducts: () => api.get("/dashboard/pending-products"),
   getRecentCheckins: (limit = 10) => api.get("/dashboard/recent-checkins", { params: { limit } }),
 }
-
-
 
 export default api
